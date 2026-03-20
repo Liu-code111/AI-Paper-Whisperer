@@ -1,0 +1,149 @@
+import os
+import fitz
+import openai
+from google.colab import userdata
+
+
+class PDFProcessor:
+  def __init__(self, file_path):
+    self.file_path = file_path
+
+
+  def extract_text(self):
+    doc = fitz.open(self.file_path)
+    full_text = ""
+    for page in doc:
+      full_text += page.get_text()
+    doc.close()
+
+
+    return self._remove_references(full_text)
+
+
+  def _remove_references(self, text):
+    keywords = ["References", "REFERENCES", "参考文献", "Appendix"]
+    cut_point = len(text)
+
+    for kw in keywords:
+      pos = text.rfind(kw)
+
+
+      if pos != -1 and pos > len(text) * 0.7:
+        if pos < cut_point:
+          cut_point = pos
+
+
+    if cut_point < len(text):
+      print(f"!!! 发现参考文献起点，已为您节省了 {len(text) - cut_point} 个字符")
+
+    return text[0 : cut_point]
+
+
+class AISummarizer:
+  def __init__(self, api_key, base_url):
+    self.client = openai.OpenAI(
+        api_key = api_key,
+        base_url = base_url
+    )
+    self.model_id = "ark-code-latest"
+
+
+  def _split_text(self, text, size=8000):
+    chunks = []
+
+    for i in range(0, len(text), size):
+      chunk = text[i : i + size]
+      chunks.append(chunk)
+    return chunks
+
+
+  def _call_ai(self, system_msg, user_msg):
+    completion = self.client.chat.completions.create(
+        model = self.model_id,
+        messages = [
+            {"role": "system", "content": system_msg},
+            {"role": "user", "content": user_msg}
+        ]
+    )
+    return completion.choices[0].message.content
+
+
+  def summarize(self, text):
+    if len(text) < 8500:
+      return self._call_ai("你是一个资深教授", f"请总结以下论文的核心内容：{text}")
+
+    chunks = self._split_text(text)
+
+
+    mini_reports = []
+
+
+    for i, piece in enumerate(chunks):
+      print(f"⏳ 正在处理第 {i+1}/{len(chunks)} 个片段...")
+      summary_of_piece = self._call_ai("你是一个阅读助手", f"请总结这段内容：{piece}")
+      mini_reports.append(summary_of_piece)
+
+
+    print("✅ 所有片段读取完毕，正在生成终极综述...")
+    all_mini_summaries = "\n".join(mini_reports)
+
+
+    final_report = self._call_ai("你是一个资深教授", f"请根据这些要点写一份全篇综述：{all_mini_summaries}")
+
+    return final_report
+
+
+class PaperBatchManager:
+    def __init__(self, processor_class, summarizer_instance):
+        self.processor_class = processor_class
+        self.summarizer = summarizer_instance
+
+    def process_folder(self, folder_path="./"):
+        all_files = os.listdir(folder_path)
+        pdf_files = [f for f in all_files if f.endswith(".pdf")]
+
+        print(f"📂 发现 {len(pdf_files)} 篇 PDF 论文，准备开始处理...\n")
+
+
+        with open("batch_summary_report.txt", "w", encoding="utf-8") as report_file:
+            for i, filename in enumerate(pdf_files):
+                print(f"正在处理 ({i+1}/{len(pdf_files)}): {filename}")
+
+                try:
+                    full_path = os.path.join(folder_path, filename)
+
+
+                    proc = self.processor_class(full_path)
+                    content = proc.extract_text()
+
+
+                    summary = self.summarizer.summarize(content)
+
+
+                    report_file.write(f"=== 论文：{filename} ===\n")
+                    report_file.write(summary + "\n\n")
+                    print(f"✅ {filename} 总结完成！")
+
+                except Exception as e:
+                    print(f"❌ 处理 {filename} 时出错: {e}")
+
+        print("\n✨ 全部任务已完成！结果已保存至：batch_summary_report.txt")
+
+
+
+
+api_key = userdata.get('MY_API_KEY')
+base_url = userdata.get('MY_BASE_URL')
+summarizer = AISummarizer(api_key, base_url)
+
+
+manager = PaperBatchManager(PDFProcessor, summarizer)
+
+
+manager.process_folder("/content/sample_data")
+
+
+from google.colab import files
+
+
+files.download('batch_summary_report.txt')
