@@ -1,6 +1,8 @@
 import os
 import fitz
 import openai
+import datetime
+import zipfile
 from google.colab import userdata
 
 
@@ -26,8 +28,6 @@ class PDFProcessor:
 
     for kw in keywords:
       pos = text.rfind(kw)
-
-
       if pos != -1 and pos > len(text) * 0.7:
         if pos < cut_point:
           cut_point = pos
@@ -49,11 +49,30 @@ class AISummarizer:
 
 
   def _split_text(self, text, size=8000):
-    chunks = []
+    paragraphs = text.split('\n')
 
-    for i in range(0, len(text), size):
-      chunk = text[i : i + size]
-      chunks.append(chunk)
+
+    chunks = []
+    current_chunk = ""
+
+    for paragraph in paragraphs:
+      paragraph = paragraph.strip()
+      if not paragraph:
+        continue
+
+
+      if len(current_chunk)+len(paragraph)< size:
+        current_chunk += paragraph + "\n"
+      else:
+        if current_chunk:
+          chunks.append(current_chunk)
+        current_chunk = paragraph + "\n"
+
+
+    if current_chunk:
+      chunks.append(current_chunk)
+
+
     return chunks
 
 
